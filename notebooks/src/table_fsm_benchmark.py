@@ -42,6 +42,8 @@ from hyperssm.model import Complex, Quaternion
 from hyperssm.quaternion import qexp_stable
 from hyperssm.scan import prefix_scan
 from hyperssm.training import WordConfig, evaluate
+import pandas as pd
+from hyperssm.plotting import export_source_data
 
 DEVICE = training.default_device()
 
@@ -230,3 +232,23 @@ for t in tasks_done:
     f = lambda k: f"{100 * np.mean([r[k] for r in rs]):.1f}"
     lat = [",".join(str(v) for v in r["lattices"].values()) or "–" for r in rs]
     print(f"{t:12s}{f('val_continuous'):>11s}{f('ext_continuous'):>11s}{f('val'):>11s}{f('ext'):>11s}   {' '.join(lat)}")
+
+# %% [markdown]
+# ## Source data
+# `source_data/table_fsm_benchmark.xlsx`: every run (per seed), the Table 2 summary (mean ± std over seeds) and the
+# Table 3 summary (best of seeds), with the transcribed baselines next to ours.
+
+# %%
+per_seed = pd.DataFrame([dict(task=r["task"], seed=r["seed"], algebra=r["algebra"], params=r["params"],
+                              acc_40_256_pct=100 * r["val"], acc_256_1000_pct=100 * r["ext"],
+                              acc_40_256_continuous_pct=100 * r["val_continuous"], acc_256_1000_continuous_pct=100 * r["ext_continuous"],
+                              discovered_lattices=",".join(f"layer {k}: n={v}" for k, v in r["lattices"].items()) or None,
+                              attempts=r["attempts"], seconds=round(r["secs"])) for r in rows])
+table2 = pd.DataFrame([dict(model="HyperSSM (ours)", **{t: f"{per_seed[per_seed.task == t].acc_40_256_pct.mean():.1f}"
+                                                         f"±{per_seed[per_seed.task == t].acc_40_256_pct.std(ddof=0):.1f}" for t in ft})]
+                      + [dict(model=name, **{t: d[t] for t in ft}) for name, d in REF2.items()])
+table3 = pd.DataFrame([dict(model="HyperSSM (ours), lengths 40–256", **{t: round(best_of(t, "val")[0] * 100, 2) for t in tasks_done}),
+                       dict(model="HyperSSM (ours), lengths 256–1000", **{t: round(best_of(t, "ext")[0] * 100, 2) for t in tasks_done})]
+                      + [dict(model=name, **{t: d.get(t) for t in tasks_done}) for name, d in REF3.items()])
+print("wrote", export_source_data({"per_seed": per_seed, "table2_fsa_mean_std": table2, "table3_best_of_seeds": table3},
+                                  "table_fsm_benchmark", os.path.join(OUT if QUICK else ROOT, "source_data"), extra_files=[LOG.path]))

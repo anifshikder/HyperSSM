@@ -183,5 +183,8 @@ print(gate_table[gate_table.seed == SEEDS[0]].round(3).to_string(index=False))
 curves = pd.DataFrame([dict(setting=key, model=r, gates=n, median_error_deg_mean=float(summary(res, r)[0][i]),
                             sd_over_seeds=float(summary(res, r)[1][i]))
                        for key, res in results.items() for r in ROWS for i, n in enumerate(TEST_LEN)])
-print("wrote", export_source_data({"error_vs_length": curves, "learned_gates": gate_table},
+per_seed = pd.DataFrame([dict(setting=key, model=k.split("|")[0], seed=int(k.split("|")[1]) if "|" in k else None, gates=n,
+                              median_error_deg=float(np.median(v[n])), mean_error_deg=float(np.mean(v[n])), n_circuits=len(v[n]))
+                         for key, res in results.items() for k, v in res.items() for n in TEST_LEN])
+print("wrote", export_source_data({"error_vs_length": curves, "per_seed": per_seed, "learned_gates": gate_table},
                                   "applications_b_qubit", os.path.join(OUT if QUICK else ROOT, "source_data")))

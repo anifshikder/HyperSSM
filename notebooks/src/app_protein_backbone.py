@@ -195,6 +195,9 @@ print(geom[geom.seed == SEEDS[0]].round(4).to_string(index=False))
 # %%
 curve = pd.DataFrame([dict(model=r, residues=n, median_error_deg_mean=float(summary(r)[0][i]), sd_over_seeds=float(summary(r)[1][i]))
                       for r in ROWS for i, n in enumerate(TEST_RES)])
-print("wrote", export_source_data({"error_vs_length": curve, "learned_geometry": geom, "pdb_entries":
+per_seed = pd.DataFrame([dict(model=k.split("|")[0], seed=int(k.split("|")[1]) if "|" in k else None, residues=n,
+                              median_error_deg=float(np.median(v[n])), mean_error_deg=float(np.mean(v[n])), n_windows=len(v[n]))
+                         for k, v in results.items() for n in TEST_RES])
+print("wrote", export_source_data({"error_vs_length": curve, "per_seed": per_seed, "learned_geometry": geom, "pdb_entries":
                                    pd.DataFrame([dict(split=k, entry=e) for k, v in data.split.items() for e in v])},
                                   "applications_c_protein_backbone", os.path.join(OUT if QUICK else ROOT, "source_data")))
