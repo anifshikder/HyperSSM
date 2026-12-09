@@ -4,17 +4,16 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "hyperssm"
-version = "0.1.0"
+version = "0.2.0"
 description = "State-space models whose channels use real, complex or quaternion numbers"
 readme = "README.md"
 license = {text = "MIT"}
 authors = [{name = "Anif N. Shikder"}]
 requires-python = ">=3.9"
-dependencies = ["torch>=2.0", "numpy"]
+dependencies = ["torch>=2.0", "numpy", "scipy", "matplotlib", "pandas", "openpyxl", "h5py"]
 
 [project.optional-dependencies]
-dev = ["pytest"]
-notebooks = ["matplotlib", "h5py", "jupyter"]
+dev = ["pytest", "nbformat", "nbclient", "ipykernel"]
 
-[tool.setuptools]
-packages = ["hyperssm"]
+[tool.setuptools.packages.find]
+include = ["hyperssm*"]

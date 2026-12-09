@@ -1,2 +1,7 @@
 torch>=2.0
 numpy
+scipy
+matplotlib
+pandas
+openpyxl
+h5py

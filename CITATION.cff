@@ -5,7 +5,7 @@ authors:
   - family-names: Shikder
     given-names: Anif N.
     affiliation: "Fields Lab for Network Computation, Fields Institute"
-version: 0.1.0
+version: 0.2.0
 license: MIT
 preferred-citation:
   type: article

@@ -1,13 +1,12 @@
-"""HyperSSM: state-space models whose channels use real, complex or quaternion numbers.
+"""HyperSSM: linear recurrent models whose channels are real, complex or quaternion.
 
-Companion code for "Symmetry in Time: A Representation Theory of Linear Recurrent Memory".
+    from hyperssm import HyperSSM, presets, tasks, training
+    gen, vocab, classes = tasks.task_spec("A5_60")
+    model = presets.build("A5_60", vocab, classes)          # one quaternion channel, 4 numbers of state
 """
-from .algebras import Algebra, Real, Complex, Quaternion, get_algebra
-from .scan import prefix_scan, affine_scan
-from .layer import HyperLayer
-from .model import HyperSSM
-from .snap import discover_lattices
-from .tasks import get_task, word_problem
-from .train import train_word_problem, accuracy, batches
+from . import analysis, applications, plotting, presets, quaternion, scan, snapping, tasks, training
+from .model import ALGEBRAS, Complex, HyperLayer, HyperSSM, MatComplex, MatrixLayer, Quaternion, Real
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
+__all__ = ["HyperSSM", "HyperLayer", "MatrixLayer", "Real", "Complex", "Quaternion", "MatComplex", "ALGEBRAS",
+           "analysis", "applications", "plotting", "presets", "quaternion", "scan", "snapping", "tasks", "training"]

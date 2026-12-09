@@ -9,13 +9,13 @@ Companion code for *Symmetry in Time: A Representation Theory of Linear Recurren
 
 ## The idea in one minute
 
-A state-space model (SSM) such as S4, LRU or Mamba stores its past in a bank of numbers and
-updates each one by multiplying it by another number chosen by the input. Real and complex
-numbers commute (`ab = ba`), so the same steps in a different order end in the same state:
-the memory cannot tell *a quarter turn forward, then left* from *left, then forward*.
+A state-space model (SSM) such as S4, LRU or Mamba stores its past in a bank of numbers and updates each one by
+multiplying it by another number chosen by the input. Real and complex numbers commute (`ab = ba`), so the same steps
+in a different order end in the same state: the memory cannot tell *a quarter turn forward, then left* from *left,
+then forward*.
 
-The paper shows that a linear recurrent memory is a *representation* of the sequence it reads,
-and that every such memory splits into independent blocks over three number systems:
+The paper shows that a linear recurrent memory is a *representation* of the sequence it reads, and that every such
+memory splits into independent blocks over three number systems:
 
 | number system | numbers per channel | what one channel can remember | example task |
 |---|---|---|---|
@@ -24,29 +24,29 @@ and that every such memory splits into independent blocks over three number syst
 | quaternion ℍ | 4 | 3D rotations, including the 60 rotations of an icosahedron (A5) | orientation of a body, a qubit |
 | ℝ beneath ℍ (two layers) | 5 | all 120 permutations of five objects (S5) | shuffling five cards |
 
-HyperSSM lets each channel choose its number system, keeps the parallel scan of an SSM
-(linear time, log-depth training), and reads its state with a small linear readout.
+HyperSSM lets each channel choose its number system, keeps the parallel scan of an SSM (linear time, log-depth
+training), and reads its state with a small linear readout.
 
 ## Install
 
 ```bash
-git clone https://github.com/<your-username>/hyperssm.git
-cd hyperssm
-pip install -e .            # needs PyTorch >= 2.0 and NumPy
-pytest -q                   # optional: 11 tests, a few seconds
+git clone https://github.com/anifshikder/HyperSSM.git
+cd HyperSSM
+pip install -e .            # PyTorch >= 2.0, NumPy, SciPy, Matplotlib, pandas
+pytest -q                   # unit tests, including the hand-set S5 construction (seconds)
 ```
 
 ## Quickstart
 
 ```python
-from hyperssm import train_word_problem
+from hyperssm import presets, tasks, training
 
-# A5: the 60 rotations of an icosahedron, from 2 generators. One quaternion channel (4 numbers).
-model, report = train_word_problem("A5_2", layers=["H"], steps=4000)
-print(report)   # {'task': 'A5_2', 'val': 1.0, ..., 'numbers_of_state': 4}
+gen, vocab, classes = tasks.task_spec("A5_2")               # A5 from 2 generators
+val = training.batches(gen, 512, 40, 256, seed=0)           # lengths 40–256 (training uses 3–40)
+model, info = training.train_word_problem(lambda: presets.build("A5_2", vocab, classes), gen, classes, val,
+                                          seed=0, cfg=training.WordConfig(steps=4000))
+print(model.algebra, model.state_size, training.evaluate(model, val))   # ℍ  4  1.0
 ```
-
-Trained on sequences of length 3–40 and evaluated on lengths 40–256; it trains in seconds on a CPU.
 
 ```bash
 python examples/quickstart.py          # parity, cycle navigation and A5, then reads the learned rotations
@@ -56,99 +56,97 @@ python examples/continuous_inputs.py   # learns to integrate a miscalibrated gyr
 ## Using the model
 
 ```python
-import torch
 from hyperssm import HyperSSM
 
-# Token inputs (0 = padding). One prediction per step; take the last real step.
-model = HyperSSM(n_classes=60, layers=["H"], vocab_size=3)
-tokens = torch.randint(1, 3, (8, 100))
-logits = model(tokens)                                  # (8, 100, 60)
-last = HyperSSM.last(logits, torch.full((8,), 100))     # (8, 60)
+import torch
+tokens = torch.randint(1, 3, (8, 100))  # token inputs (0 = padding); one prediction per step
 
-# Float inputs (e.g. sensor readings).
-model = HyperSSM(n_classes=4, layers=["H"], d_in=3)
-states = model.states(torch.randn(8, 100, 3))           # list of (8, 100, channels, 4) per layer
-
-# A stack: a sign channel beneath a quaternion channel, read together (the S5 model).
-model = HyperSSM(n_classes=120, layers=["R", "H"], vocab_size=33, readout="stack")
-
-# More channels, decay, or an input term (x_k = a(u_k) x_{k-1} + B(u_k) u_k):
-model = HyperSSM(n_classes=10, vocab_size=20,
-                 layers=[dict(algebra="C", channels=8, decay=True, input_term=True),
-                         dict(algebra="H", channels=2)])
+model = HyperSSM(vocab=3, classes=60, layers=[dict(alg="H")])                         # A5: one quaternion channel
+model = HyperSSM(vocab=121, classes=120, layers=[dict(alg="R"), dict(alg="H")],
+                 readout="tensor", straight_through=True)                             # S5: sign beneath quaternion
+model = HyperSSM(vocab=20, classes=10,
+                 layers=[dict(alg="C", K=8, decay=True, input_term=True), dict(alg="H", K=2)])
+logits = model(tokens)                  # (B, T, classes)
+states = model.states(tokens)           # one (B, T, channels, state) tensor per layer
 ```
 
-| argument | meaning |
+`hyperssm.presets.build(task, vocab, classes)` gives the layers the theory prescribes for each task. For float inputs
+(sensor readings), see `hyperssm.applications`, where one quaternion channel's transition is a learned function of
+the input (`GyroHyperSSM`, `GateHyperSSM`, `BackboneHyperSSM`).
+
+| layer key | meaning |
 |---|---|
-| `layers` | list of `"R"`, `"C"`, `"H"`, or dicts `{algebra, channels, decay, input_term}` |
-| `vocab_size` / `d_in` | token inputs (one-hot inside) or float inputs |
-| `pairs=True` | read (previous, current) token pairs, like a width-2 convolution |
-| `readout` | `"top"`: features of the top layer; `"stack"`: top features × [1, features of the layer below] |
-| `model.hard = True` | snap complex channels to their lattice (set by `discover_lattices`) |
+| `alg` | `"R"` (±1), `"C"` (unit complex), `"H"` (unit quaternion) or `"M"` (a dense complex block) |
+| `K` | channels in the layer |
+| `conv="pair"` | read (previous, current) token pairs, like a width-2 convolution |
+| `decay`, `input_term` | x_k = r(u_k) a(u_k) x_{k−1} + b(u_k) instead of pure tracking |
+| `chi` | ℍ readout: `"chars"` (the 10 entries of q qᵀ, sign-invariant, default) or `"raw"` (q, for Q8) |
+| `lattice` | ℂ: snap to n-th roots of unity in `hard` mode (`snapping.discover_lattices` finds n) |
 
-What the readout sees from each number system (`algebra.features`):
+What the readout sees from each number system: ℝ the sign; ℂ the point on the circle; ℍ the 10 entries of q qᵀ, which
+ignore the sign of q (q and −q are the same rotation: the right readout for rotations, A5 and the Bloch vector of a
+qubit), or q itself when the sign matters (the quaternion group Q8).
 
-* ℝ: the sign.  ℂ: the point on the circle.
-* ℍ: the 10 entries of `q qᵀ` (default, `sign_invariant=True`), which ignore the sign of `q`.
-  `q` and `−q` are the same rotation, so this is the right readout for rotations, for A5, and for
-  the Bloch vector of a qubit. Use `Quaternion(sign_invariant=False)` when the sign matters (the
-  quaternion group Q8).
-
-## How it works
-
-```
-hyperssm/
-  algebras.py   Real, Complex, Quaternion: transition exp(v), product, readout features
-  scan.py       parallel prefix scans (only associativity is needed, not commutativity)
-  layer.py      HyperLayer: x_k = exp(-alpha) exp(v(u_k)) x_{k-1} + B(u_k) u_k
-  model.py      HyperSSM: a stack of layers + linear readout
-  snap.py       task-free snapping of complex channels to the smallest lattice n
-  tasks.py      parity, cycle navigation, even pairs, A5 / S5 word problems
-  train.py      a small training loop with the benchmark protocol
-```
-
-Each channel's update is `x_k = a(u_k) x_{k-1}` with `a = exp(v)`, where the generator `v` is
-linear in the input (and, in a stack, in the readout features of the layer below at the previous
-step). For a complex channel `v` is an angle; for a quaternion channel it is an axis times an angle.
-Because the product is associative, all states come from one parallel scan.
-
-**Task-free training.** Nothing about a task's group is given to the model:
-
-* real channels are exactly ±1 in the forward pass (straight-through gradient);
-* complex channels train continuously and are then snapped to the *smallest* n whose n-th roots of
-  unity give the best validation accuracy (`discover_lattices`);
-* quaternion channels stay continuous.
+**Task-free training.** Nothing about a task's group is given to the model: real channels are exactly ±1 in the
+forward pass (straight-through gradient); complex channels train continuously and are then snapped to the *smallest*
+n whose n-th roots of unity give the best validation accuracy; quaternion channels stay continuous.
 
 ## Reproducing the paper
 
-The `notebooks/` folder holds the exact code behind every number in the paper. Each runs on
-Google Colab (GPU recommended for 3 and 4) and downloads its own data.
+Each notebook in `notebooks/` reproduces one figure or table, using the `hyperssm` package for everything else. Each
+runs on Google Colab (GPU recommended) and downloads its own data. Figures go to `figures/`, source data (one Excel
+sheet per panel, plus CSVs) to `source_data/`, and results and checkpoints to `results/<experiment>/`; finished runs
+are skipped on re-execution, so a notebook can be resumed.
 
 | notebook | paper | data |
 |---|---|---|
-| `1_state_tracking_benchmarks.ipynb` | Tables I–II: regular languages, A5, S5 | generated |
-| `2_gyroscope_orientation.ipynb` | Fig. 4(a): orientation from a real gyroscope | [BROAD](https://github.com/dlaidig/broad) (downloaded) |
-| `3_qubit_gates.ipynb` | Fig. 4(b), Fig. S1: qubit circuits, imperfect gates | generated |
-| `4_protein_backbone.ipynb` | Fig. 4(c), Table S1: protein backbones | [PDB](https://www.rcsb.org) (downloaded) |
+| `table_fsm_benchmark.ipynb` | regular languages, A5 and S5 with 2–120 tokens (Terzić et al. protocol, extended to lengths 256–1000) | generated |
+| `table_groups_Q8_D8_A5_S5.ipynb` | Q8, D8, A5, S5 against Icosian's Table 3 | generated |
+| `fig4_A5_S5.ipynb` | Fig. 4: exact A5 and S5, the icosahedral group read from the weights | generated |
+| `app_gyroscope.ipynb` | applications, panel (a): orientation from a real gyroscope | [BROAD](https://github.com/dlaidig/broad) (downloaded) |
+| `app_qubit.ipynb` | applications, panel (b): qubit circuits, imperfect gates | generated |
+| `app_protein_backbone.ipynb` | applications, panel (c): protein backbones | [PDB](https://www.rcsb.org) (downloaded) |
 
-The `hyperssm/` package is a clean, reusable version of the same model. The notebooks keep
-their own copies of the code so that each one runs on its own.
+Every notebook has `QUICK = False` in its first code cell; set it to `True` to run a few training steps per model and
+check the notebook end to end on a CPU in minutes. `python tools/smoke_test.py` does this for all of them.
 
-**Training notes.**
-* Products of rotations have local minima, so some runs need a restart: `train_word_problem`
-  restarts an attempt that is still far from exact halfway through.
-* A5 trains in seconds and cycle navigation in under a minute on a CPU. S5 is much harder to
-  *find* by gradient descent, although the model can represent it exactly: the test
-  `tests/test_s5_construction.py` sets the two-layer S5 model by hand and checks it is exact at
-  length 1000. Training S5 needs long attempts (20,000 steps each, several restarts; a GPU helps).
-  Use `notebooks/1_state_tracking_benchmarks.ipynb` for the exact protocol behind the paper.
+With the same seeds, the package reproduces the earlier stand-alone notebooks exactly (same data, same initial
+weights, same training runs), and their checkpoints load into the package's models. Those notebooks are in the
+`v0.1.0` release; they map to the new ones as follows: `1_state_tracking_benchmarks` → `table_fsm_benchmark`,
+`2_gyroscope_orientation` → `app_gyroscope`, `3_qubit_gates` → `app_qubit`, `4_protein_backbone` →
+`app_protein_backbone`.
+
+**Training notes.** Products of rotations have local minima, so some runs need a restart: training restarts an attempt
+that is still far from exact halfway through. A5 trains in under a minute and cycle navigation in about a minute on a
+CPU. S5 is much harder to *find* by gradient descent, although the model represents it exactly:
+`tests/test_s5_construction.py` sets the two-layer S5 model by hand and checks it is exact at lengths 900–1000.
+
+## Package layout
+
+```
+hyperssm/
+  model.py         algebras (ℝ±, ℂ, ℍ, M_n(ℂ)), HyperLayer, the HyperSSM stack with its linear readout
+  presets.py       the algebra and depth the theory prescribes for each task
+  scan.py          parallel prefix and affine scans (associativity is needed, not commutativity)
+  quaternion.py    quaternion products, exp map, ordered products, rotation conversions
+  tasks.py         regular-language tasks and the Q8 / D8 / A5 / S5 word problems
+  training.py      curriculum, restarts and checkpoint selection; multi-start and fit for the applications
+  snapping.py      task-free discovery of ℂ lattices, fine-tuning in the snapped form
+  analysis.py      reading the group from trained weights: closure, icosahedral alignment, rounding
+  applications.py  quaternion models for the gyroscope, qubit and protein, and the baselines (ℂ diagonal, LSTM)
+  plotting.py      figure style and source-data export
+  data/            BROAD gyroscope data, qubit circuits, PDB backbones
+notebooks/         one notebook per figure or table (sources in notebooks/src/*.py; rebuild: python tools/build_notebooks.py)
+examples/          quickstart and continuous inputs
+tests/             unit tests and the hand-set S5 construction
+```
 
 ## Citation
 
 ```bibtex
 @article{shikder2026symmetry,
   title  = {Symmetry in Time: A Representation Theory of Linear Recurrent Memory},
-  author = {Shikder, Anif N. and Dey, Ramit and Minac, Jan and Muller Lyle E.},
+  author = {Shikder, Anif N. and Dey, Ramit and Minac, Jan and Muller, Lyle E.},
   year   = {2026}
 }
 ```
